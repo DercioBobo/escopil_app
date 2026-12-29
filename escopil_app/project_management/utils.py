@@ -2,7 +2,7 @@ from __future__ import unicode_literals
 
 import frappe
 from frappe import _
-from frappe.utils import flt
+from frappe.utils import flt, getdate
 
 FUEL_RUBRICA = "Combustivel"
 
@@ -143,6 +143,11 @@ def remove_cost_entries_from_stock_entry(doc, method=None):
 		_sync(lambda name=name: frappe.delete_doc("Project Cost Entry", name, ignore_permissions=True), flag="in_project_cost_sync")
 
 
+def get_vehicle_log_cost_date(vehicle_log):
+	# the cost belongs to the month the fuel was bought, not the month it was logged
+	return getdate(vehicle_log.get("data_de_abastecimento") or vehicle_log.get("date"))
+
+
 def create_cost_entries_from_vehicle_log(doc, method=None):
 	if not doc.get("project") or not flt(doc.get("total_paid")):
 		return
@@ -153,7 +158,7 @@ def create_cost_entries_from_vehicle_log(doc, method=None):
 		"doctype": "Project Cost Entry",
 		"project": doc.project,
 		"rubrica": FUEL_RUBRICA,
-		"posting_date": doc.date,
+		"posting_date": get_vehicle_log_cost_date(doc),
 		"amount": doc.total_paid,
 		"source_type": "Vehicle Log",
 		"reference_doctype": "Vehicle Log",
