@@ -4,7 +4,7 @@ import json
 
 import frappe
 from frappe import _
-from frappe.utils import add_months, cint, flt, fmt_money, get_first_day, get_last_day, getdate
+from frappe.utils import add_days, add_months, cint, flt, fmt_money, get_first_day, get_last_day, getdate
 
 MONTHS_PT = [
 	"Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
@@ -240,6 +240,35 @@ def get_cell_breakdown(project, kind, month, rubrica=None, include_unbudgeted=0)
 		return _committed_breakdown(project, first_day, last_day, rubrica=rubrica)
 
 	frappe.throw(_("Tipo de detalhe desconhecido: {0}").format(kind))
+
+
+@frappe.whitelist()
+def get_out_of_period_entries(project):
+	"""Cost and billing entries dated outside the project's months — the ones
+	behind the dashboard warning, which have no month column to sit in."""
+	frappe.has_permission("Project", "read", doc=project, throw=True)
+
+	start, end = frappe.db.get_value(
+		"Project", project, ["expected_start_date", "expected_end_date"]
+	)
+	if not start or not end:
+		frappe.throw(_("Defina a Data de Início Prevista e a Data de Fim Prevista no Projeto."))
+
+	first_day = get_first_day(start)
+	last_day = get_last_day(end)
+	before = (getdate("1900-01-01"), add_days(first_day, -1))
+	after = (add_days(last_day, 1), getdate("2999-12-31"))
+
+	return {
+		"first_day": first_day,
+		"last_day": last_day,
+		"cost": _pack(
+			_cost_breakdown(project, *before)["rows"] + _cost_breakdown(project, *after)["rows"]
+		),
+		"billing": _pack(
+			_billing_breakdown(project, *before)["rows"] + _billing_breakdown(project, *after)["rows"]
+		),
+	}
 
 
 # source doctype -> field holding the party name to show in the breakdown

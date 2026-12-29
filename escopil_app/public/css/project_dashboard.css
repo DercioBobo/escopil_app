@@ -582,3 +582,25 @@
 .project-dashboard .pd-option input {
 	margin: 0;
 }
+
+/* ---- Unbudgeted rows set apart; entries behind the warning ---- */
+.project-dashboard table.pd-ledger-pinnable tr.pd-first-unbudgeted td {
+	border-top: 2px dashed var(--pd-red);
+}
+.project-dashboard .pd-unbudgeted-note {
+	margin-bottom: 8px;
+	font-size: 12px;
+	color: var(--pd-slate);
+}
+.project-dashboard .pd-show-outside {
+	margin-left: 4px;
+	font-weight: 700;
+	color: var(--pd-red);
+}
+.project-dashboard .pd-breakdown-intro {
+	margin: 0 0 14px;
+	font-size: 12.5px;
+}
+.project-dashboard .pd-breakdown-scroll + .pd-breakdown-heading {
+	margin-top: 20px;
+}

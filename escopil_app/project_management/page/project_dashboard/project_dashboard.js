@@ -264,8 +264,13 @@ class ProjectDashboard {
 			</tr>
 		`;
 
+		const unbudgeted = data.rubricas.filter(r => !r.in_budget);
+		const row_class = (r) => r.in_budget
+			? ''
+			: ` class="pd-row-unbudgeted${r === unbudgeted[0] ? ' pd-first-unbudgeted' : ''}"`;
+
 		const body = data.rubricas.map(r => `
-			<tr>
+			<tr${row_class(r)}>
 				<td class="pd-col-rubrica">${frappe.utils.escape_html(r.rubrica)}${r.in_budget ? '' : '<span class="pd-unbudgeted">Fora do orçamento</span>'}</td>
 				<td class="text-right" data-col="forecast">${cell(r.monthly_forecast)}</td>
 				<td class="text-right" data-col="weight">
@@ -395,8 +400,18 @@ class ProjectDashboard {
 		].filter(Boolean);
 		// part of the "fora do orçamento" view: hidden while the option is off
 		const outside_warning = data.include_unbudgeted && outside_parts.length
-			? `<div class="pd-warning" role="status">Não incluído neste painel: ${outside_parts.join(' e ')}, com data fora do período do projeto. Reveja as datas dos lançamentos ou as datas previstas do projeto.</div>`
+			? `<div class="pd-warning" role="status">Não incluído neste painel: ${outside_parts.join(' e ')}, com data fora do período do projeto. Reveja as datas dos lançamentos ou as datas previstas do projeto.
+				<button type="button" class="pd-cell-btn pd-show-outside">${__('Ver lançamentos')}</button></div>`
 			: '';
+
+		// says what ticking the option changed, including when it changed nothing
+		const unbudgeted_cost = unbudgeted.reduce(
+			(sum, r) => sum + months.reduce((s, m) => s + (r.actuals[m.key] || 0), 0), 0
+		);
+		const unbudgeted_note = !data.include_unbudgeted ? '' : `
+			<div class="pd-unbudgeted-note" role="status">${unbudgeted.length
+				? `Abaixo da linha tracejada: ${unbudgeted.length} rubrica(s) fora do orçamento, com ${fmt(unbudgeted_cost)} somados aos custos.`
+				: 'Este projeto não tem rubricas fora do orçamento no período. A tabela e os totais não mudam.'}</div>`;
 
 		this.$content.html(`
 			<div class="pd-fade">
@@ -410,6 +425,7 @@ class ProjectDashboard {
 						Mostrar rubricas fora do orçamento
 					</label>
 				</div>
+				${unbudgeted_note}
 				<div class="pd-table-wrap">
 					<table class="pd-ledger pd-ledger-pinnable">
 						<thead>${head}</thead>
@@ -419,6 +435,7 @@ class ProjectDashboard {
 			</div>
 		`);
 
+		this.$content.find('.pd-show-outside').on('click', () => this.show_out_of_period());
 		this.$content.find('.pd-include-unbudgeted').on('change', (e) => {
 			this.include_unbudgeted = e.currentTarget.checked;
 			this.load(this.project);
@@ -637,8 +654,33 @@ class ProjectDashboard {
 		});
 	}
 
+	show_out_of_period() {
+		frappe.call({
+			method: 'escopil_app.project_management.page.project_dashboard.project_dashboard.get_out_of_period_entries',
+			args: { project: this.project },
+			freeze: true,
+			callback: (r) => {
+				if (r.message) this.render_out_of_period_dialog(r.message);
+			},
+		});
+	}
+
+	render_out_of_period_dialog(payload) {
+		const section = (title, data, options) => data.rows.length
+			? `<h6 class="pd-eyebrow pd-breakdown-heading">${title}</h6>
+				<div class="pd-breakdown-scroll">${this.breakdown_table(data, options)}</div>`
+			: '';
+		const day = (date) => frappe.datetime.str_to_user(date);
+
+		this.open_breakdown_dialog(__('Lançamentos fora do período do projeto'), `
+			<p class="pd-breakdown-intro">O painel cobre de ${day(payload.first_day)} a ${day(payload.last_day)}. Estes lançamentos têm data fora desse período e não entram na tabela nem nos totais.</p>
+			${section(__('Custos'), payload.cost, { show_rubrica: true, party_label: __('Fornecedor') })}
+			${section(__('Faturação'), payload.billing, { show_rubrica: false, party_label: __('Cliente') })}
+			${this.currency_note()}
+		`);
+	}
+
 	render_breakdown_dialog(kind, month, rubrica, payload) {
-		const fmt = (v) => this.format_amount(v);
 		const KIND_LABEL = {
 			cost: __('Custos'),
 			cost_total: __('Total de Custos'),
@@ -647,8 +689,16 @@ class ProjectDashboard {
 		};
 		const month_label = (this._month_labels && this._month_labels[month]) || month;
 		const title = [KIND_LABEL[kind] || kind, rubrica, month_label].filter(Boolean).join(' · ');
-		const show_rubrica = kind === 'cost_total';
-		const party_label = kind === 'billing' ? __('Cliente') : __('Fornecedor');
+		const table = this.breakdown_table(payload, {
+			show_rubrica: kind === 'cost_total',
+			party_label: kind === 'billing' ? __('Cliente') : __('Fornecedor'),
+		});
+		const note = (payload.rows || []).length ? this.currency_note() : '';
+		this.open_breakdown_dialog(title, `<div class="pd-breakdown-scroll">${table}</div>${note}`);
+	}
+
+	breakdown_table(payload, { show_rubrica, party_label }) {
+		const fmt = (v) => this.format_amount(v);
 		const rows = payload.rows || [];
 		const span = show_rubrica ? 5 : 4;
 
@@ -695,14 +745,17 @@ class ProjectDashboard {
 					</tfoot>
 				</table>`;
 		}
+		return table;
+	}
 
+	open_breakdown_dialog(title, content) {
 		const dialog = new frappe.ui.Dialog({
 			title,
 			size: 'large',
 			fields: [{ fieldtype: 'HTML', fieldname: 'body' }],
 		});
 		this._solidify_modal(dialog);
-		dialog.fields_dict.body.$wrapper.html(`<div class="project-dashboard pd-breakdown"><div class="pd-breakdown-scroll">${table}</div>${rows.length ? this.currency_note() : ''}</div>`);
+		dialog.fields_dict.body.$wrapper.html(`<div class="project-dashboard pd-breakdown">${content}</div>`);
 		dialog.$wrapper.find('.pd-drill-link').on('click', (e) => {
 			const $a = $(e.currentTarget);
 			frappe.set_route('Form', $a.data('doctype'), $a.data('docname'));
