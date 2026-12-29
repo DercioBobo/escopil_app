@@ -149,8 +149,18 @@ class ProjectDashboard {
 		return actual ? 'pd-flag-good' : '';
 	}
 
+	// amounts carry no currency symbol; currency_note() states it once instead
+	format_amount(v) {
+		return format_number(v || 0, null, 2);
+	}
+
+	currency_note() {
+		const currency = frappe.boot.sysdefaults.currency || 'MZN';
+		return `<div class="pd-currency-note">${__('Todos os valores em {0}', [frappe.utils.escape_html(currency)])}</div>`;
+	}
+
 	render(data) {
-		const fmt = (v) => format_currency(v || 0);
+		const fmt = (v) => this.format_amount(v);
 		const pct = (v) => (v || 0).toFixed(1) + '%';
 		const months = data.months;
 		const n_months = months.length || 1;
@@ -179,7 +189,7 @@ class ProjectDashboard {
 				<div class="pd-stat">
 					<span class="pd-stat-label">Orçamento do Período</span>
 					<span class="pd-stat-value">${fmt(budget_total)}</span>
-					<span class="pd-stat-sub">${fmt(data.total_forecast)} / mês</span>
+					<span class="pd-stat-sub">&nbsp;</span>
 				</div>
 				<div class="pd-stat">
 					<span class="pd-stat-label">Custos Reais</span>
@@ -209,11 +219,18 @@ class ProjectDashboard {
 			</div>
 		`;
 
+		// the pin choice is shared by all users, so only managers get the button
+		const pin_btn = (column, label) => data.can_edit_pins
+			? `<button type="button" class="pd-pin-btn" data-column="${column}" data-label="${label}">
+					<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M5 1.5h6l-1 1.5v4l2.5 2.5h-9L6 7V3L5 1.5zM8 9.5v5" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"/></svg>
+				</button>`
+			: '';
+
 		const head = `
 			<tr>
 				<th class="pd-col-rubrica">Rubrica</th>
-				<th class="text-right">Previsão Mensal</th>
-				<th class="text-right">Peso</th>
+				<th class="text-right" data-col="forecast">Previsão Mensal${pin_btn('forecast', 'Previsão Mensal')}</th>
+				<th class="text-right" data-col="weight">Peso${pin_btn('weight', 'Peso')}</th>
 				${months.map(m => `<th class="text-right">${frappe.utils.escape_html(m.label)}</th>`).join('')}
 			</tr>
 		`;
@@ -221,8 +238,8 @@ class ProjectDashboard {
 		const body = data.rubricas.map(r => `
 			<tr>
 				<td class="pd-col-rubrica">${frappe.utils.escape_html(r.rubrica)}</td>
-				<td class="text-right">${fmt(r.monthly_forecast)}</td>
-				<td class="text-right">
+				<td class="text-right" data-col="forecast">${fmt(r.monthly_forecast)}</td>
+				<td class="text-right" data-col="weight">
 					<div class="pd-weight">
 						<span>${pct(r.weight * 100)}</span>
 						<span class="pd-weight-bar"><span style="width:${Math.min(r.weight * 100, 100)}%"></span></span>
@@ -247,7 +264,9 @@ class ProjectDashboard {
 
 		const total_row = `
 			<tr class="pd-row-total">
-				<td class="pd-col-rubrica text-left" colspan="3">Total de Custos</td>
+				<td class="pd-col-rubrica text-left">Total de Custos</td>
+				<td class="text-right" data-col="forecast">${fmt(data.total_forecast)}</td>
+				<td data-col="weight"></td>
 				${months.map(m => {
 					const val = data.totals[m.key] || 0;
 					const flag = this.cost_total_class(val, data.total_forecast, m.key);
@@ -260,7 +279,9 @@ class ProjectDashboard {
 
 		const committed_row = `
 			<tr class="pd-row-committed">
-				<td class="text-left" colspan="3">Custos Comprometidos</td>
+				<td class="pd-col-rubrica text-left">Custos Comprometidos</td>
+				<td data-col="forecast"></td>
+				<td data-col="weight"></td>
 				${months.map(m => {
 					const val = data.committed[m.key] || 0;
 					const cls = val ? 'text-right pd-drill' : 'text-right';
@@ -272,14 +293,18 @@ class ProjectDashboard {
 
 		const billing_forecast_row = `
 			<tr class="pd-row-billing-forecast">
-				<td class="text-left" colspan="3">Valor a Cobrar</td>
+				<td class="pd-col-rubrica text-left">Valor a Cobrar</td>
+				<td data-col="forecast"></td>
+				<td data-col="weight"></td>
 				${months.map(m => `<td class="text-right pd-drill-calc" data-kind="billing_forecast" data-month="${m.key}">${fmt(data.billing_forecast[m.key])}</td>`).join('')}
 			</tr>
 		`;
 
 		const billing_row = `
 			<tr class="pd-row-billing">
-				<td class="text-left" colspan="3">Valor Faturado</td>
+				<td class="pd-col-rubrica text-left">Valor Faturado</td>
+				<td data-col="forecast"></td>
+				<td data-col="weight"></td>
 				${months.map(m => {
 					const actual = data.billing[m.key] || 0;
 					const flag = this.billing_class(actual, data.billing_forecast[m.key], m.key);
@@ -292,7 +317,9 @@ class ProjectDashboard {
 
 		const margin_row = `
 			<tr class="pd-row-margin">
-				<td class="text-left" colspan="3">Margem</td>
+				<td class="pd-col-rubrica text-left">Margem</td>
+				<td data-col="forecast"></td>
+				<td data-col="weight"></td>
 				${months.map(m => {
 					const margin = data.margin[m.key] || 0;
 					const cls = margin > 0 ? 'pd-variance-under' : (margin < 0 ? 'pd-variance-over' : '');
@@ -305,7 +332,9 @@ class ProjectDashboard {
 
 		const margin_pct_row = `
 			<tr class="pd-row-margin-pct">
-				<td class="text-left" colspan="3">Margem %</td>
+				<td class="pd-col-rubrica text-left">Margem %</td>
+				<td data-col="forecast"></td>
+				<td data-col="weight"></td>
 				${months.map(m => {
 					const v = data.margin_pct[m.key] || 0;
 					const cls = v > 0 ? 'pd-variance-under' : (v < 0 ? 'pd-variance-over' : '');
@@ -318,16 +347,19 @@ class ProjectDashboard {
 
 		this.$content.html(`
 			<div class="pd-fade">
+				${this.currency_note()}
 				${strip}
 				<h6 class="pd-eyebrow">Rubricas do Orçamento</h6>
 				<div class="pd-table-wrap">
-					<table class="pd-ledger">
+					<table class="pd-ledger pd-ledger-pinnable">
 						<thead>${head}</thead>
 						<tbody>${body}${total_row}${committed_row}${billing_forecast_row}${billing_row}${margin_row}${margin_pct_row}</tbody>
 					</table>
 				</div>
 			</div>
 		`);
+
+		this.setup_pins();
 
 		this.$content.find('td.pd-drill').on('click', (e) => {
 			const $td = $(e.currentTarget);
@@ -350,10 +382,80 @@ class ProjectDashboard {
 		});
 	}
 
+	setup_pins() {
+		this.apply_pins();
+
+		// each pinned column sits at the summed width of the pinned ones before
+		// it, so re-measure whenever a header cell changes size
+		if (this._pin_observer) this._pin_observer.disconnect();
+		this._pin_observer = new ResizeObserver(() => this.position_pins());
+		this.$content
+			.find('.pd-ledger-pinnable thead th.pd-col-rubrica, .pd-ledger-pinnable thead th[data-col]')
+			.each((_, th) => this._pin_observer.observe(th));
+
+		this.$content.find('.pd-pin-btn').on('click', (e) => {
+			const $btn = $(e.currentTarget);
+			const column = $btn.attr('data-column');
+			const pinned = !this._data.pinned_columns.includes(column);
+			frappe.call({
+				method: 'escopil_app.project_management.page.project_dashboard.project_dashboard.set_column_pin',
+				args: { column, pinned: pinned ? 1 : 0 },
+				btn: $btn,
+				callback: (r) => {
+					if (!r.message) return;
+					this._data.pinned_columns = r.message;
+					this.apply_pins();
+					frappe.show_alert({
+						message: pinned ? __('Coluna fixada para todos') : __('Coluna solta para todos'),
+						indicator: 'green',
+					});
+				},
+			});
+		});
+	}
+
+	apply_pins() {
+		const pinned = this._data.pinned_columns;
+		const $table = this.$content.find('.pd-ledger-pinnable');
+
+		['forecast', 'weight'].forEach((column) => {
+			$table.find(`[data-col="${column}"]`)
+				.toggleClass('pd-pinned', pinned.includes(column))
+				.toggleClass('pd-pin-edge', pinned[pinned.length - 1] === column);
+		});
+		$table.find('.pd-col-rubrica').toggleClass('pd-pin-edge', !pinned.length);
+
+		$table.find('.pd-pin-btn').each((_, btn) => {
+			const $btn = $(btn);
+			const is_pinned = pinned.includes($btn.attr('data-column'));
+			const action = is_pinned ? __('Soltar coluna para todos') : __('Fixar coluna para todos');
+			$btn.attr({
+				'aria-pressed': String(is_pinned),
+				'aria-label': `${action}: ${$btn.attr('data-label')}`,
+				title: action,
+			});
+		});
+
+		this.position_pins();
+	}
+
+	position_pins() {
+		const $table = this.$content.find('.pd-ledger-pinnable');
+		if (!$table.length) return;
+		const width = (selector) => $table.find(`thead ${selector}`).get(0).getBoundingClientRect().width;
+
+		let left = width('.pd-col-rubrica');
+		this._data.pinned_columns.forEach((column) => {
+			// rounded down so no sliver of a scrolling month shows between columns
+			$table.find(`[data-col="${column}"]`).css('left', `${Math.floor(left)}px`);
+			left += width(`[data-col="${column}"]`);
+		});
+	}
+
 	show_computation(kind, month) {
 		const data = this._data;
 		if (!data) return;
-		const fmt = (v) => format_currency(v || 0);
+		const fmt = (v) => this.format_amount(v);
 		const pct = (v) => (v || 0).toFixed(1) + '%';
 		const ml = (this._month_labels && this._month_labels[month]) || month;
 
@@ -412,6 +514,7 @@ class ProjectDashboard {
 						</tfoot>
 					</table>
 				</div>
+				${this.currency_note()}
 			</div>
 		`);
 		dialog.show();
@@ -439,7 +542,7 @@ class ProjectDashboard {
 	}
 
 	render_breakdown_dialog(kind, month, rubrica, payload) {
-		const fmt = (v) => format_currency(v || 0);
+		const fmt = (v) => this.format_amount(v);
 		const KIND_LABEL = {
 			cost: __('Custos'),
 			cost_total: __('Total de Custos'),
@@ -503,7 +606,7 @@ class ProjectDashboard {
 			fields: [{ fieldtype: 'HTML', fieldname: 'body' }],
 		});
 		this._solidify_modal(dialog);
-		dialog.fields_dict.body.$wrapper.html(`<div class="project-dashboard pd-breakdown"><div class="pd-breakdown-scroll">${table}</div></div>`);
+		dialog.fields_dict.body.$wrapper.html(`<div class="project-dashboard pd-breakdown"><div class="pd-breakdown-scroll">${table}</div>${rows.length ? this.currency_note() : ''}</div>`);
 		dialog.$wrapper.find('.pd-drill-link').on('click', (e) => {
 			const $a = $(e.currentTarget);
 			frappe.set_route('Form', $a.data('doctype'), $a.data('docname'));

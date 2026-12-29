@@ -1,8 +1,10 @@
 from __future__ import unicode_literals
 
+import json
+
 import frappe
 from frappe import _
-from frappe.utils import add_months, flt, fmt_money, get_first_day, get_last_day, getdate
+from frappe.utils import add_months, cint, flt, fmt_money, get_first_day, get_last_day, getdate
 
 MONTHS_PT = [
 	"Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
@@ -20,6 +22,39 @@ def _month_label(month_key):
 
 
 MONTH_NAME_TO_NUM = {name: i + 1 for i, name in enumerate(MONTHS_PT)}
+
+# Pinned ledger columns: one site-wide setting shared by every user. Rubrica is
+# always pinned, so only the optional columns are stored.
+PIN_DEFAULT_KEY = "project_dashboard_pinned_columns"
+PINNABLE_COLUMNS = ("forecast", "weight")
+PIN_EDITOR_ROLES = ("System Manager", "Projects Manager")
+
+
+def _get_pinned_columns():
+	value = frappe.db.get_default(PIN_DEFAULT_KEY)
+	if not value:
+		return ["forecast"]
+	stored = json.loads(value)
+	return [c for c in PINNABLE_COLUMNS if c in stored]
+
+
+@frappe.whitelist(methods=["POST"])
+def set_column_pin(column, pinned):
+	"""Pin or unpin a ledger column for all users."""
+	frappe.only_for(PIN_EDITOR_ROLES)
+	if column not in PINNABLE_COLUMNS:
+		frappe.throw(_("Coluna inválida: {0}").format(column))
+
+	columns = set(_get_pinned_columns())
+	if cint(pinned):
+		columns.add(column)
+	else:
+		columns.discard(column)
+
+	result = [c for c in PINNABLE_COLUMNS if c in columns]
+	# stored as JSON so "nothing pinned" ("[]") differs from "never set"
+	frappe.db.set_default(PIN_DEFAULT_KEY, json.dumps(result))
+	return result
 
 
 @frappe.whitelist()
@@ -135,6 +170,8 @@ def get_dashboard_data(project):
 		"billing_forecast_is_override": {m: (m in billing_forecast_overrides) for m in months},
 		"margin": margin_by_month,
 		"margin_pct": margin_pct_by_month,
+		"pinned_columns": _get_pinned_columns(),
+		"can_edit_pins": bool(set(PIN_EDITOR_ROLES) & set(frappe.get_roles())),
 	}
 
 

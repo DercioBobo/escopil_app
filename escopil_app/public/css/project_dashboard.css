@@ -389,3 +389,79 @@
 	from { opacity: 0; transform: translateY(2px); }
 	to { opacity: 1; transform: translateY(0); }
 }
+
+/* ---- Pinned columns: Rubrica always, the others by site-wide setting ---- */
+/* collapsed borders do not travel with sticky cells */
+.project-dashboard table.pd-ledger-pinnable {
+	border-collapse: separate;
+	border-spacing: 0;
+}
+.project-dashboard table.pd-ledger-pinnable tr.pd-row-total td {
+	border-top-width: 1px;
+}
+.project-dashboard table.pd-ledger-pinnable .pd-col-rubrica,
+.project-dashboard table.pd-ledger-pinnable .pd-pinned {
+	position: sticky;
+	z-index: 1;
+	background: var(--pd-paper);
+}
+.project-dashboard table.pd-ledger-pinnable .pd-col-rubrica {
+	left: 0;
+	z-index: 2;
+}
+/* hover tint layered over the opaque base so months never show through */
+.project-dashboard table.pd-ledger-pinnable tbody tr:hover td.pd-col-rubrica,
+.project-dashboard table.pd-ledger-pinnable tbody tr:hover td.pd-pinned {
+	background: linear-gradient(rgba(var(--pd-amber-rgb), 0.06), rgba(var(--pd-amber-rgb), 0.06)), var(--pd-paper);
+}
+.project-dashboard table.pd-ledger-pinnable .pd-pin-edge {
+	box-shadow: 1px 0 0 var(--pd-rule), 6px 0 6px -4px rgba(0, 0, 0, 0.18);
+}
+.project-dashboard .pd-pin-btn {
+	margin-left: 4px;
+	padding: 3px;
+	border: 0;
+	border-radius: 3px;
+	background: transparent;
+	color: var(--pd-slate);
+	line-height: 0;
+	vertical-align: middle;
+	cursor: pointer;
+}
+.project-dashboard .pd-pin-btn svg {
+	fill: none;
+}
+.project-dashboard .pd-pin-btn:hover,
+.project-dashboard .pd-pin-btn[aria-pressed="true"] {
+	color: var(--pd-amber);
+}
+.project-dashboard .pd-pin-btn[aria-pressed="true"] svg {
+	fill: currentColor;
+}
+.project-dashboard .pd-pin-btn:focus-visible {
+	outline: 2px solid var(--pd-amber);
+}
+/* narrow screens: only Rubrica stays pinned, leaving room for the months */
+@media (max-width: 767px) {
+	.project-dashboard table.pd-ledger-pinnable .pd-pinned {
+		position: static;
+		box-shadow: none;
+	}
+	.project-dashboard table.pd-ledger-pinnable .pd-col-rubrica {
+		box-shadow: 1px 0 0 var(--pd-rule), 6px 0 6px -4px rgba(0, 0, 0, 0.18);
+	}
+	.project-dashboard .pd-pin-btn {
+		display: none;
+	}
+}
+
+/* ---- Currency note: stated once, amounts carry no symbol ---- */
+.project-dashboard .pd-currency-note {
+	margin: 0 0 6px;
+	font-size: 10.5px;
+	text-align: right;
+	color: var(--pd-slate);
+}
+.project-dashboard.pd-breakdown .pd-currency-note {
+	margin: 8px 0 0;
+}
