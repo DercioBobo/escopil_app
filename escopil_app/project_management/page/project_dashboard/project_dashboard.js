@@ -393,7 +393,8 @@ class ProjectDashboard {
 			outside.cost ? `${fmt(outside.cost)} em custos` : '',
 			outside.billing ? `${fmt(outside.billing)} em faturação` : '',
 		].filter(Boolean);
-		const outside_warning = outside_parts.length
+		// part of the "fora do orçamento" view: hidden while the option is off
+		const outside_warning = data.include_unbudgeted && outside_parts.length
 			? `<div class="pd-warning" role="status">Não incluído neste painel: ${outside_parts.join(' e ')}, com data fora do período do projeto. Reveja as datas dos lançamentos ou as datas previstas do projeto.</div>`
 			: '';
 

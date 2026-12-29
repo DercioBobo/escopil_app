@@ -175,11 +175,7 @@ def get_dashboard_data(project, include_unbudgeted=0):
 	# dated before the project's first month or after its last: no column to sit in
 	out_of_period = {
 		"cost": sum(
-			total
-			for rubrica, by_month in actuals_map.items()
-			if include_unbudgeted or rubrica in budgeted
-			for m, total in by_month.items()
-			if m not in months
+			total for by_month in actuals_map.values() for m, total in by_month.items() if m not in months
 		),
 		"billing": sum(total for m, total in billing_map.items() if m not in months),
 	}
