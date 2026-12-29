@@ -114,7 +114,7 @@ function render_budget_entries_section(frm) {
 		columns: [
 			{ fieldname: 'rubrica', label: __('Rubrica') },
 			{ fieldname: 'posting_date', label: __('Data'), format: (v) => frappe.datetime.str_to_user(v) },
-			{ fieldname: 'amount', label: __('Valor'), format: (v) => format_currency(v) },
+			{ fieldname: 'amount', label: __('Valor'), format: (v) => format_number(v || 0, null, 2) },
 			{ fieldname: 'source_type', label: __('Origem') },
 		],
 		dialog_fields: [
@@ -143,7 +143,7 @@ function render_budget_entries_section(frm) {
 		lock_editable_fields: ['month'],
 		columns: [
 			{ fieldname: 'month', label: __('Mês'), format: (v) => format_month_pt(v) },
-			{ fieldname: 'billable_amount', label: __('Valor Faturado'), format: (v) => format_currency(v) },
+			{ fieldname: 'billable_amount', label: __('Valor Faturado'), format: (v) => format_number(v || 0, null, 2) },
 			{ fieldname: 'source_type', label: __('Origem') },
 		],
 		dialog_fields: [
@@ -170,6 +170,7 @@ class ProjectEntryTable {
 			<div class="pd-entry-block">
 				<div class="pd-entry-head">
 					<button class="pd-entry-add" type="button">+ ${frappe.utils.escape_html(add_label)}</button>
+					<span class="pd-currency-note">${__('Todos os valores em {0}', [frappe.utils.escape_html(frappe.boot.sysdefaults.currency || 'MZN')])}</span>
 				</div>
 				<div class="pd-entry-table-wrap"></div>
 			</div>
