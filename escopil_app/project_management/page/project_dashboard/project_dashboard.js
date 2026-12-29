@@ -110,7 +110,11 @@ class ProjectDashboard {
 	// variance = actual vs. the rubrica's own monthly forecast. Any excess over
 	// the forecast is flagged in vivid red (pd-flag-bad); comfortably under
 	// budget keeps the soft green heat tint, alpha scaling with severity
-	variance_class(actual, forecast) {
+	variance_class(actual, forecast, month_key) {
+		// a month still to come is not "under budget", it just hasn't happened
+		if (!this.is_elapsed(month_key) && actual <= (forecast || 0)) {
+			return { cls: '', alpha: 0 };
+		}
 		if (!forecast) {
 			return actual ? { cls: 'pd-flag-bad', alpha: 0 } : { cls: '', alpha: 0 };
 		}
@@ -162,6 +166,15 @@ class ProjectDashboard {
 	render(data) {
 		const fmt = (v) => this.format_amount(v);
 		const pct = (v) => (v || 0).toFixed(1) + '%';
+		// ledger cells: zero is a quiet dash, so real values stand out
+		const dash = '<span class="pd-zero">—</span>';
+		const cell = (v) => Math.abs(v || 0) < 0.005 ? dash : fmt(v);
+		const cell_pct = (v) => Math.abs(v || 0) < 0.05 ? dash : pct(v);
+		// a real button makes the value reachable by keyboard; its click bubbles
+		// to the handler on the cell, which stays clickable as a whole
+		const link = (content, clickable) => clickable
+			? `<button type="button" class="pd-cell-btn" title="${__('Ver detalhes')}">${content}</button>`
+			: content;
 		const months = data.months;
 		const n_months = months.length || 1;
 
@@ -181,8 +194,22 @@ class ProjectDashboard {
 		const elapsed = months.filter(m => this.is_elapsed(m.key));
 		const budget_to_date = (data.total_forecast || 0) * elapsed.length;
 		const billing_forecast_to_date = elapsed.reduce((s, m) => s + (data.billing_forecast[m.key] || 0), 0);
-		const cost_flag = total_cost > budget_to_date ? 'is-negative' : (total_cost ? 'is-positive' : '');
-		const billing_flag = total_billing < billing_forecast_to_date ? 'is-negative' : (total_billing ? 'is-positive' : '');
+		const to_date = (by_month) => elapsed.reduce((s, m) => s + (by_month[m.key] || 0), 0);
+		const cost_to_date = to_date(data.totals);
+		const billing_to_date = to_date(data.billing);
+		const margin_to_date = billing_to_date - cost_to_date;
+		const cost_flag = cost_to_date > budget_to_date ? 'is-negative' : (total_cost ? 'is-positive' : '');
+		const billing_flag = billing_to_date < billing_forecast_to_date ? 'is-negative' : (total_billing ? 'is-positive' : '');
+
+		// share of the whole period, then of what was planned up to this month —
+		// the second is what the card's colour is based on
+		const progress = (total, planned, actual_to_date, planned_to_date) => [
+			planned ? `${pct(total / planned * 100)} do total` : '',
+			planned_to_date ? `${pct(actual_to_date / planned_to_date * 100)} do previsto até este mês` : '',
+		].filter(Boolean).join(' · ') || '—';
+
+		const balance_cell = (balance) =>
+			`<td class="text-right ${balance < 0 ? 'pd-balance-over' : 'pd-balance-ok'}" data-col="balance">${fmt(balance)}</td>`;
 
 		const strip = `
 			<div class="pd-strip">
@@ -194,7 +221,7 @@ class ProjectDashboard {
 				<div class="pd-stat">
 					<span class="pd-stat-label">Custos Reais</span>
 					<span class="pd-stat-value ${cost_flag}">${fmt(total_cost)}</span>
-					<span class="pd-stat-sub">${budget_total ? pct(total_cost / budget_total * 100) : '—'} do orçamento</span>
+					<span class="pd-stat-sub">${progress(total_cost, budget_total, cost_to_date, budget_to_date)}</span>
 				</div>
 				<div class="pd-stat">
 					<span class="pd-stat-label">Custos Comprometidos</span>
@@ -209,7 +236,7 @@ class ProjectDashboard {
 				<div class="pd-stat">
 					<span class="pd-stat-label">Valor Faturado</span>
 					<span class="pd-stat-value ${billing_flag}">${fmt(total_billing)}</span>
-					<span class="pd-stat-sub">${total_billing_forecast ? pct(total_billing / total_billing_forecast * 100) : '—'} da previsão</span>
+					<span class="pd-stat-sub">${progress(total_billing, total_billing_forecast, billing_to_date, billing_forecast_to_date)}</span>
 				</div>
 				<div class="pd-stat">
 					<span class="pd-stat-label">Margem</span>
@@ -231,33 +258,37 @@ class ProjectDashboard {
 				<th class="pd-col-rubrica">Rubrica</th>
 				<th class="text-right" data-col="forecast">Previsão Mensal${pin_btn('forecast', 'Previsão Mensal')}</th>
 				<th class="text-right" data-col="weight">Peso${pin_btn('weight', 'Peso')}</th>
+				<th class="text-right" data-col="accumulated" title="Custos reais até ao mês atual, inclusive">Acumulado${pin_btn('accumulated', 'Acumulado')}</th>
+				<th class="text-right" data-col="balance" title="Previsão até ao mês atual, inclusive, menos o acumulado">Saldo${pin_btn('balance', 'Saldo')}</th>
 				${months.map(m => `<th class="text-right">${frappe.utils.escape_html(m.label)}</th>`).join('')}
 			</tr>
 		`;
 
 		const body = data.rubricas.map(r => `
 			<tr>
-				<td class="pd-col-rubrica">${frappe.utils.escape_html(r.rubrica)}</td>
-				<td class="text-right" data-col="forecast">${fmt(r.monthly_forecast)}</td>
+				<td class="pd-col-rubrica">${frappe.utils.escape_html(r.rubrica)}${r.in_budget ? '' : '<span class="pd-unbudgeted">Fora do orçamento</span>'}</td>
+				<td class="text-right" data-col="forecast">${cell(r.monthly_forecast)}</td>
 				<td class="text-right" data-col="weight">
 					<div class="pd-weight">
-						<span>${pct(r.weight * 100)}</span>
+						<span>${cell_pct(r.weight * 100)}</span>
 						<span class="pd-weight-bar"><span style="width:${Math.min(r.weight * 100, 100)}%"></span></span>
 					</div>
 				</td>
+				<td class="text-right" data-col="accumulated">${cell(to_date(r.actuals))}</td>
+				${balance_cell(r.monthly_forecast * elapsed.length - to_date(r.actuals))}
 				${months.map(m => {
 					const actual = r.actuals[m.key] || 0;
 					const committed = (r.committed && r.committed[m.key]) || 0;
-					const v = this.variance_class(actual, r.monthly_forecast);
+					const v = this.variance_class(actual, r.monthly_forecast, m.key);
 					const style = v.cls ? ` style="--pd-alpha:${v.alpha}"` : '';
 					const committed_sub = committed
-						? `<span class="pd-cell-committed pd-drill-committed" data-month="${m.key}" data-rubrica="${frappe.utils.escape_html(r.rubrica)}">+${fmt(committed)} comp.</span>`
+						? `<button type="button" class="pd-cell-btn pd-cell-committed pd-drill-committed" title="${__('Ver detalhes')}" data-month="${m.key}" data-rubrica="${frappe.utils.escape_html(r.rubrica)}">+${fmt(committed)} comp.</button>`
 						: '';
 					const cls = `text-right ${v.cls}${actual ? ' pd-drill' : ''}`.trim();
 					const drill = actual
 						? ` data-kind="cost" data-month="${m.key}" data-rubrica="${frappe.utils.escape_html(r.rubrica)}"`
 						: '';
-					return `<td class="${cls}"${drill}${style}>${fmt(actual)}${committed_sub}</td>`;
+					return `<td class="${cls}"${drill}${style}>${link(cell(actual), actual)}${committed_sub}</td>`;
 				}).join('')}
 			</tr>
 		`).join('');
@@ -265,14 +296,16 @@ class ProjectDashboard {
 		const total_row = `
 			<tr class="pd-row-total">
 				<td class="pd-col-rubrica text-left">Total de Custos</td>
-				<td class="text-right" data-col="forecast">${fmt(data.total_forecast)}</td>
+				<td class="text-right" data-col="forecast">${cell(data.total_forecast)}</td>
 				<td data-col="weight"></td>
+				<td class="text-right" data-col="accumulated">${cell(cost_to_date)}</td>
+				${balance_cell(budget_to_date - cost_to_date)}
 				${months.map(m => {
 					const val = data.totals[m.key] || 0;
 					const flag = this.cost_total_class(val, data.total_forecast, m.key);
 					const cls = `text-right ${flag}${val ? ' pd-drill' : ''}`.trim();
 					const drill = val ? ` data-kind="cost_total" data-month="${m.key}"` : '';
-					return `<td class="${cls}"${drill}>${fmt(data.totals[m.key])}</td>`;
+					return `<td class="${cls}"${drill}>${link(cell(val), val)}</td>`;
 				}).join('')}
 			</tr>
 		`;
@@ -282,21 +315,25 @@ class ProjectDashboard {
 				<td class="pd-col-rubrica text-left">Custos Comprometidos</td>
 				<td data-col="forecast"></td>
 				<td data-col="weight"></td>
+				<td class="text-right" data-col="accumulated">${cell(to_date(data.committed))}</td>
+				<td data-col="balance"></td>
 				${months.map(m => {
 					const val = data.committed[m.key] || 0;
 					const cls = val ? 'text-right pd-drill' : 'text-right';
 					const drill = val ? ` data-kind="committed" data-month="${m.key}"` : '';
-					return `<td class="${cls}"${drill}>${fmt(data.committed[m.key])}</td>`;
+					return `<td class="${cls}"${drill}>${link(cell(val), val)}</td>`;
 				}).join('')}
 			</tr>
 		`;
 
 		const billing_forecast_row = `
 			<tr class="pd-row-billing-forecast">
-				<td class="pd-col-rubrica text-left">Valor a Cobrar</td>
+				<td class="pd-col-rubrica text-left">Previsão de Faturação</td>
 				<td data-col="forecast"></td>
 				<td data-col="weight"></td>
-				${months.map(m => `<td class="text-right pd-drill-calc" data-kind="billing_forecast" data-month="${m.key}">${fmt(data.billing_forecast[m.key])}</td>`).join('')}
+				<td class="text-right" data-col="accumulated">${cell(billing_forecast_to_date)}</td>
+				<td data-col="balance"></td>
+				${months.map(m => `<td class="text-right pd-drill-calc" data-kind="billing_forecast" data-month="${m.key}">${link(cell(data.billing_forecast[m.key]), true)}</td>`).join('')}
 			</tr>
 		`;
 
@@ -305,12 +342,14 @@ class ProjectDashboard {
 				<td class="pd-col-rubrica text-left">Valor Faturado</td>
 				<td data-col="forecast"></td>
 				<td data-col="weight"></td>
+				<td class="text-right" data-col="accumulated">${cell(billing_to_date)}</td>
+				<td data-col="balance"></td>
 				${months.map(m => {
 					const actual = data.billing[m.key] || 0;
 					const flag = this.billing_class(actual, data.billing_forecast[m.key], m.key);
 					const cls = `text-right ${flag}${actual ? ' pd-drill' : ''}`.trim();
 					const drill = actual ? ` data-kind="billing" data-month="${m.key}"` : '';
-					return `<td class="${cls}"${drill}>${fmt(actual)}</td>`;
+					return `<td class="${cls}"${drill}>${link(cell(actual), actual)}</td>`;
 				}).join('')}
 			</tr>
 		`;
@@ -320,12 +359,14 @@ class ProjectDashboard {
 				<td class="pd-col-rubrica text-left">Margem</td>
 				<td data-col="forecast"></td>
 				<td data-col="weight"></td>
+				<td class="text-right" data-col="accumulated">${cell(margin_to_date)}</td>
+				<td data-col="balance"></td>
 				${months.map(m => {
 					const margin = data.margin[m.key] || 0;
 					const cls = margin > 0 ? 'pd-variance-under' : (margin < 0 ? 'pd-variance-over' : '');
 					const drillable = (data.billing[m.key] || data.totals[m.key]) ? ' pd-drill-calc' : '';
 					const drill = drillable ? ` data-kind="margin" data-month="${m.key}"` : '';
-					return `<td class="text-right ${cls}${drillable}"${drill}>${fmt(margin)}</td>`;
+					return `<td class="text-right ${cls}${drillable}"${drill}>${link(cell(margin), drillable)}</td>`;
 				}).join('')}
 			</tr>
 		`;
@@ -335,20 +376,32 @@ class ProjectDashboard {
 				<td class="pd-col-rubrica text-left">Margem %</td>
 				<td data-col="forecast"></td>
 				<td data-col="weight"></td>
+				<td class="text-right" data-col="accumulated">${cell_pct(billing_to_date ? margin_to_date / billing_to_date * 100 : 0)}</td>
+				<td data-col="balance"></td>
 				${months.map(m => {
 					const v = data.margin_pct[m.key] || 0;
 					const cls = v > 0 ? 'pd-variance-under' : (v < 0 ? 'pd-variance-over' : '');
 					const drillable = (data.billing[m.key] || data.totals[m.key]) ? ' pd-drill-calc' : '';
 					const drill = drillable ? ` data-kind="margin_pct" data-month="${m.key}"` : '';
-					return `<td class="text-right ${cls}${drillable}"${drill}>${pct(v)}</td>`;
+					return `<td class="text-right ${cls}${drillable}"${drill}>${link(cell_pct(v), drillable)}</td>`;
 				}).join('')}
 			</tr>
 		`;
+
+		const outside = data.out_of_period || {};
+		const outside_parts = [
+			outside.cost ? `${fmt(outside.cost)} em custos` : '',
+			outside.billing ? `${fmt(outside.billing)} em faturação` : '',
+		].filter(Boolean);
+		const outside_warning = outside_parts.length
+			? `<div class="pd-warning" role="status">Não incluído neste painel: ${outside_parts.join(' e ')}, com data fora do período do projeto. Reveja as datas dos lançamentos ou as datas previstas do projeto.</div>`
+			: '';
 
 		this.$content.html(`
 			<div class="pd-fade">
 				${this.currency_note()}
 				${strip}
+				${outside_warning}
 				<h6 class="pd-eyebrow">Rubricas do Orçamento</h6>
 				<div class="pd-table-wrap">
 					<table class="pd-ledger pd-ledger-pinnable">
@@ -360,6 +413,7 @@ class ProjectDashboard {
 		`);
 
 		this.setup_pins();
+		this.focus_current_month(months);
 
 		this.$content.find('td.pd-drill').on('click', (e) => {
 			const $td = $(e.currentTarget);
@@ -374,12 +428,33 @@ class ProjectDashboard {
 			this.show_breakdown('committed', $s.attr('data-month'), $s.attr('data-rubrica'));
 		});
 
-		// derived cells (a cobrar / margem / margem %) have no source docs —
+		// derived cells (previsão de faturação / margem / margem %) have no source docs —
 		// clicking them shows how the number is computed
 		this.$content.find('td.pd-drill-calc').on('click', (e) => {
 			const $td = $(e.currentTarget);
 			this.show_computation($td.attr('data-kind'), $td.attr('data-month'));
 		});
+	}
+
+	// highlight the current month and open the ledger with it next to the
+	// pinned columns; projects not running today keep the first month in view
+	focus_current_month(months) {
+		const today_key = frappe.datetime.get_today().slice(0, 7);
+		const month_index = months.findIndex((m) => m.key === today_key);
+		if (month_index < 0) return;
+
+		const $table = this.$content.find('.pd-ledger-pinnable');
+		const headers = $table.find('thead th').get();
+		const column = headers.length - months.length + month_index;
+		$table.find('tr').each((_, tr) => $(tr).children().eq(column).addClass('pd-current-month'));
+
+		$table.parent().scrollLeft(headers[column].offsetLeft - this.pinned_width($table));
+	}
+
+	pinned_width($table) {
+		return $table.find('thead th').get()
+			.filter((th) => getComputedStyle(th).position === 'sticky')
+			.reduce((sum, th) => sum + th.offsetWidth, 0);
 	}
 
 	setup_pins() {
@@ -418,7 +493,7 @@ class ProjectDashboard {
 		const pinned = this._data.pinned_columns;
 		const $table = this.$content.find('.pd-ledger-pinnable');
 
-		['forecast', 'weight'].forEach((column) => {
+		['forecast', 'weight', 'accumulated', 'balance'].forEach((column) => {
 			$table.find(`[data-col="${column}"]`)
 				.toggleClass('pd-pinned', pinned.includes(column))
 				.toggleClass('pd-pin-edge', pinned[pinned.length - 1] === column);
@@ -450,6 +525,9 @@ class ProjectDashboard {
 			$table.find(`[data-col="${column}"]`).css('left', `${Math.floor(left)}px`);
 			left += width(`[data-col="${column}"]`);
 		});
+
+		// keeps a keyboard-focused cell from ending up hidden behind the pins
+		$table.parent().css('scroll-padding-left', `${this.pinned_width($table)}px`);
 	}
 
 	show_computation(kind, month) {
@@ -465,13 +543,13 @@ class ProjectDashboard {
 
 		if (kind === 'billing_forecast') {
 			const is_override = data.billing_forecast_is_override && data.billing_forecast_is_override[month];
-			title = `${__('Valor a Cobrar')} · ${ml}`;
+			title = `${__('Previsão de Faturação')} · ${ml}`;
 			lines = [[__('Previsão mensal padrão (do Projeto)'), fmt(data.billing_forecast_default)]];
 			if (is_override) {
 				lines.push([__('Ajuste mensal para {0}', [ml]), fmt(data.billing_forecast[month])]);
 			}
 			lines.push([__('Aplicado a este mês'), is_override ? __('Ajuste mensal') : __('Valor padrão')]);
-			result = [__('Valor a Cobrar'), fmt(data.billing_forecast[month])];
+			result = [__('Previsão de Faturação'), fmt(data.billing_forecast[month])];
 		} else if (kind === 'margin') {
 			title = `${__('Margem')} · ${ml}`;
 			lines = [

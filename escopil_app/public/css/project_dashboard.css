@@ -81,7 +81,7 @@
 /* ---- KPI strip ---- */
 .project-dashboard .pd-strip {
 	display: grid;
-	grid-template-columns: repeat(6, minmax(130px, 1fr));
+	grid-template-columns: repeat(6, minmax(0, 1fr));
 	gap: 1px;
 	background: var(--pd-rule);
 	border: 1px solid var(--pd-rule);
@@ -464,4 +464,91 @@
 }
 .project-dashboard.pd-breakdown .pd-currency-note {
 	margin: 8px 0 0;
+}
+
+/* ---- Accumulated balance, unbudgeted rubricas, current month ---- */
+/* colour only: a tinted background would be see-through on a pinned cell */
+.project-dashboard table.pd-ledger td.pd-balance-over {
+	color: var(--pd-red);
+	font-weight: 700;
+}
+.project-dashboard table.pd-ledger td.pd-balance-ok {
+	color: var(--pd-green);
+}
+.project-dashboard .pd-unbudgeted {
+	display: block;
+	margin-top: 2px;
+	font-size: 10.5px;
+	font-weight: 400;
+	color: var(--pd-red);
+}
+.project-dashboard table.pd-ledger-pinnable .pd-current-month {
+	border-left: 1px solid var(--pd-amber);
+	border-right: 1px solid var(--pd-amber);
+}
+.project-dashboard table.pd-ledger-pinnable thead th.pd-current-month {
+	color: var(--pd-amber);
+	border-top: 2px solid var(--pd-amber);
+}
+.project-dashboard .pd-warning {
+	margin: -14px 0 24px;
+	padding: 8px 12px;
+	border-left: 3px solid var(--pd-red);
+	background: rgba(var(--pd-red-rgb), 0.08);
+	font-size: 12px;
+}
+
+/* ---- Cards wrap by the space they really have, sidebar included ---- */
+.project-dashboard .pd-content {
+	container-type: inline-size;
+}
+.project-dashboard .pd-stat-value {
+	overflow-wrap: anywhere;
+}
+@container (max-width: 1150px) {
+	.project-dashboard .pd-strip {
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+	}
+}
+@container (max-width: 620px) {
+	.project-dashboard .pd-strip {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+}
+@container (max-width: 400px) {
+	.project-dashboard .pd-strip {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+
+/* ---- Zeros recede; values that open details look and act clickable ---- */
+.project-dashboard .pd-zero {
+	color: var(--pd-slate);
+	font-weight: 400;
+}
+.project-dashboard .pd-cell-btn {
+	padding: 0;
+	border: 0;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	font-variant-numeric: inherit;
+	text-align: right;
+	text-decoration: underline dotted 1px;
+	text-underline-offset: 3px;
+	cursor: pointer;
+}
+.project-dashboard .pd-cell-btn:hover {
+	text-decoration-style: solid;
+}
+.project-dashboard .pd-cell-btn:focus-visible {
+	outline: 2px solid var(--pd-amber);
+	outline-offset: 2px;
+	border-radius: 2px;
+}
+.project-dashboard .pd-cell-btn.pd-cell-committed {
+	margin-left: auto;
+	font-size: 10.5px;
+	font-weight: 400;
+	color: var(--pd-amber);
 }
