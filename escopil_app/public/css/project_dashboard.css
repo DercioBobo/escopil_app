@@ -552,3 +552,33 @@
 	font-weight: 400;
 	color: var(--pd-amber);
 }
+
+/* ---- Ledger heading with its display option ---- */
+.project-dashboard .pd-ledger-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 4px 16px;
+	margin-bottom: 10px;
+	padding-bottom: 6px;
+	border-bottom: 1px solid var(--pd-rule);
+}
+.project-dashboard .pd-ledger-head .pd-eyebrow {
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+.project-dashboard .pd-option {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	margin: 0;
+	font-size: 12px;
+	font-weight: 400;
+	color: var(--pd-slate);
+	cursor: pointer;
+}
+.project-dashboard .pd-option input {
+	margin: 0;
+}

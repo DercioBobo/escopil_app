@@ -58,7 +58,8 @@ def set_column_pin(column, pinned):
 
 
 @frappe.whitelist()
-def get_dashboard_data(project):
+def get_dashboard_data(project, include_unbudgeted=0):
+	include_unbudgeted = cint(include_unbudgeted)
 	frappe.has_permission("Project", "read", doc=project, throw=True)
 	project_doc = frappe.get_doc("Project", project)
 
@@ -139,10 +140,11 @@ def get_dashboard_data(project):
 	rubricas = []
 	totals_by_month = {m: 0.0 for m in months}
 
-	# rubricas with costs or open orders in the period but no budget line still
-	# count: they get their own rows so totals and margin include every cost
+	# by default only budget rubricas are shown and totalled. On request, rubricas
+	# with costs or open orders in the period but no budget line get their own
+	# rows and count towards the cost totals and margin
 	budgeted = {r.rubrica for r in rubrica_rows}
-	unbudgeted = sorted(
+	unbudgeted = [] if not include_unbudgeted else sorted(
 		rubrica
 		for rubrica in set(actuals_map) | set(committed_map)
 		if rubrica
@@ -173,7 +175,11 @@ def get_dashboard_data(project):
 	# dated before the project's first month or after its last: no column to sit in
 	out_of_period = {
 		"cost": sum(
-			total for by_month in actuals_map.values() for m, total in by_month.items() if m not in months
+			total
+			for rubrica, by_month in actuals_map.items()
+			if include_unbudgeted or rubrica in budgeted
+			for m, total in by_month.items()
+			if m not in months
 		),
 		"billing": sum(total for m, total in billing_map.items() if m not in months),
 	}
@@ -192,6 +198,7 @@ def get_dashboard_data(project):
 		"total_forecast": total_forecast,
 		"totals": totals_by_month,
 		"out_of_period": out_of_period,
+		"include_unbudgeted": bool(include_unbudgeted),
 		"committed": {m: flt(committed_by_month.get(m)) for m in months},
 		"billing": {m: flt(billing_map.get(m)) for m in months},
 		"billing_forecast": billing_forecast_by_month,
@@ -205,14 +212,15 @@ def get_dashboard_data(project):
 
 
 @frappe.whitelist()
-def get_cell_breakdown(project, kind, month, rubrica=None):
+def get_cell_breakdown(project, kind, month, rubrica=None, include_unbudgeted=0):
 	"""Source documents behind a single dashboard cell, so the value can be
 	drilled from the ledger. `month` is any date in the target month; the sum
 	of the returned rows reconciles to the cell it was opened from.
 
 	kind:
 		cost        — Project Cost Entries for one rubrica in the month
-		cost_total  — Project Cost Entries for every rubrica in the month
+		cost_total  — Project Cost Entries for every budget rubrica in the month
+		              (every rubrica when include_unbudgeted is set)
 		billing     — Project Billing Entries in the month
 		committed   — open (un-billed) Purchase Orders dated in the month
 	"""
@@ -224,7 +232,12 @@ def get_cell_breakdown(project, kind, month, rubrica=None):
 	if kind == "cost":
 		return _cost_breakdown(project, first_day, last_day, rubrica=rubrica)
 	if kind == "cost_total":
-		return _cost_breakdown(project, first_day, last_day)
+		if cint(include_unbudgeted):
+			return _cost_breakdown(project, first_day, last_day)
+		budget_rubricas = frappe.get_all(
+			"Project Budget Rubrica", filters={"parent": project}, pluck="rubrica"
+		)
+		return _cost_breakdown(project, first_day, last_day, rubricas=budget_rubricas)
 	if kind == "billing":
 		return _billing_breakdown(project, first_day, last_day)
 	if kind == "committed":
@@ -259,10 +272,12 @@ def _attach_parties(entries):
 		e["party"] = party_by_ref.get((e.get("doctype"), e.get("docname")))
 
 
-def _cost_breakdown(project, first_day, last_day, rubrica=None):
+def _cost_breakdown(project, first_day, last_day, rubrica=None, rubricas=None):
 	filters = {"project": project, "posting_date": ["between", [first_day, last_day]]}
 	if rubrica:
 		filters["rubrica"] = rubrica
+	elif rubricas is not None:
+		filters["rubrica"] = ["in", rubricas or [""]]
 
 	entries = frappe.get_all(
 		"Project Cost Entry",

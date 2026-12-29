@@ -97,7 +97,7 @@ class ProjectDashboard {
 		this.project = project;
 		frappe.call({
 			method: 'escopil_app.project_management.page.project_dashboard.project_dashboard.get_dashboard_data',
-			args: { project },
+			args: { project, include_unbudgeted: this.include_unbudgeted ? 1 : 0 },
 			freeze: true,
 			callback: (r) => {
 				if (r.message) {
@@ -402,7 +402,13 @@ class ProjectDashboard {
 				${this.currency_note()}
 				${strip}
 				${outside_warning}
-				<h6 class="pd-eyebrow">Rubricas do Orçamento</h6>
+				<div class="pd-ledger-head">
+					<h6 class="pd-eyebrow">Rubricas do Orçamento</h6>
+					<label class="pd-option" title="Mostra e soma aos custos e à margem as rubricas sem linha no orçamento">
+						<input type="checkbox" class="pd-include-unbudgeted"${data.include_unbudgeted ? ' checked' : ''}>
+						Mostrar rubricas fora do orçamento
+					</label>
+				</div>
 				<div class="pd-table-wrap">
 					<table class="pd-ledger pd-ledger-pinnable">
 						<thead>${head}</thead>
@@ -411,6 +417,11 @@ class ProjectDashboard {
 				</div>
 			</div>
 		`);
+
+		this.$content.find('.pd-include-unbudgeted').on('change', (e) => {
+			this.include_unbudgeted = e.currentTarget.checked;
+			this.load(this.project);
+		});
 
 		this.setup_pins();
 		this.focus_current_month(months);
@@ -609,7 +620,13 @@ class ProjectDashboard {
 	show_breakdown(kind, month, rubrica) {
 		frappe.call({
 			method: 'escopil_app.project_management.page.project_dashboard.project_dashboard.get_cell_breakdown',
-			args: { project: this.project, kind, month: `${month}-01`, rubrica },
+			args: {
+				project: this.project,
+				kind,
+				month: `${month}-01`,
+				rubrica,
+				include_unbudgeted: this._data.include_unbudgeted ? 1 : 0,
+			},
 			freeze: true,
 			callback: (r) => {
 				if (r.message) {
